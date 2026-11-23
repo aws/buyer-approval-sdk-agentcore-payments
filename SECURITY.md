@@ -5,6 +5,13 @@ This document describes the security model of the Buyer Approval SDK
 merchant-page component that mounts the AgentCore-hosted approval widget and
 returns the buyer's terminal result. It calls no AgentCore API.
 
+## Reporting a security issue
+
+If you discover a potential security issue in this project, we ask that you
+notify AWS/Amazon Security via our
+[vulnerability reporting page](https://aws.amazon.com/security/vulnerability-reporting/).
+Please do **not** create a public GitHub issue.
+
 ## Opaque, credential-bearing URL handling
 
 `buyerApprovalUrl` is treated as an opaque credential. The SDK parses it only to
