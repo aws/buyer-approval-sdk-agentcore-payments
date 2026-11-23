@@ -51,6 +51,16 @@ test("the artifact scan fails on internal hosts, non-production endpoints, crede
   ]);
 });
 
+test("the artifact scan allows only the public vulnerability reporting page on the amazon.com domain", () => {
+  const reporting = `https://${host("aws", "amazon", "com")}/security/vulnerability-reporting/`;
+  const ok = packageDir({ "SECURITY.md": `Report issues via our [page](${reporting}).\n` });
+  assert.deepEqual(scanPackage(ok), []);
+  const other = packageDir({
+    "SECURITY.md": `See https://${host("aws", "amazon", "com")}/security/other and ${reporting}evil.\n`,
+  });
+  assert.deepEqual(scanPackage(other).map((f) => `${f.file}:${f.rule}`), ["SECURITY.md:internal-hostname"]);
+});
+
 test("the hygiene check requires the SPDX header on source files but not on declarations", () => {
   const ok = "// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.\n// SPDX-License-Identifier: Apache-2.0\n\nexport {};\n";
   assert.deepEqual(checkFile("src/a.ts", ok), []);

@@ -28,9 +28,13 @@ export const RULES = [
 
 /**
  * Text removed before matching: the copyright notice every file carries (and source maps embed) names the
- * company, not a host.
+ * company, not a host; and SECURITY.md must link the public AWS vulnerability reporting page, because on GitHub
+ * it replaces the organization's default security policy. Only that exact page is allowed.
  */
-export const ALLOWED_PHRASES = [/Copyright Amazon\.com, Inc\. or its affiliates/g];
+export const ALLOWED_PHRASES = [
+  /Copyright Amazon\.com, Inc\. or its affiliates/g,
+  /https:\/\/aws\.amazon\.com\/security\/vulnerability-reporting\/?(?![\w/.-])/g,
+];
 
 /** Patterns checked only in built JavaScript, where they mean debug or test-only code shipped. */
 export const DIST_RULES = [
