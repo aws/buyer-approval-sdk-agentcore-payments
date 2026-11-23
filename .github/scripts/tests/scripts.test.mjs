@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Tests for the CI and release check scripts. Run with: node --test .github/scripts/tests/
+// Tests for the CI and release check scripts. Run with: node --test .github/scripts/tests/*.test.mjs
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";

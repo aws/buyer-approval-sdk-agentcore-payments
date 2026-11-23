@@ -38,7 +38,7 @@ jobs:
       - name: Check SPDX headers and internal references
         run: node .github/scripts/check-oss-hygiene.mjs
       - name: Test the check scripts
-        run: node --test .github/scripts/tests/
+        run: node --test .github/scripts/tests/*.test.mjs
       # No dependency lifecycle script runs in CI.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
