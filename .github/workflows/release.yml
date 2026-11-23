@@ -1,0 +1,200 @@
+name: Release
+
+# Publishing a GitHub release publishes that tag to npm. The package is built and scanned once, rebuilt from a
+# second clean checkout of the same commit and compared byte for byte, and only then published, from the
+# protected `release` environment, with an npm provenance attestation.
+#
+# Credentials: npm has no pending publishers, so the first version is published with a granular token for the
+# team npm account, stored as the `NPM_TOKEN` secret of the `release` environment and used by no other job.
+# After that, configure npm Trusted Publishing for this repository, this file (release.yml) and the `release`
+# environment, and delete the secret; the publish job then authenticates with its OIDC token alone. Renaming
+# this file or the environment breaks Trusted Publishing until the publisher on npm is updated to match.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Re-run CI on the tagged commit. A squash merge can differ from what the pull request's checks tested.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    name: Build, check and scan the package
+    needs: ci
+    runs-on: ubuntu-latest
+    outputs:
+      dist-tag: ${{ steps.check.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history, to check that the release tag is on main.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          # No dependency cache in the release path: a poisoned cache entry could end up in the package.
+          package-manager-cache: false
+      - name: Check the release
+        id: check
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main \
+            || { echo "::error::$TAG is not on main"; exit 1; }
+          node <<'JS'
+          const fs = require('node:fs');
+          const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const tag = process.env.TAG;
+          const markedPrerelease = process.env.PRERELEASE === 'true';
+          const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
+          const errors = [];
+          const match = semver.exec(version);
+          if (!match) errors.push(`${version} is not a semantic version`);
+          if (tag !== `v${version}`) errors.push(`Tag ${tag} does not match package.json version ${version}`);
+          // Versions 0.1.0 and 0.2.0 were delivered privately before npm; npm must never carry different bytes
+          // under those numbers.
+          if (version === '0.1.0' || version === '0.2.0') errors.push(`${version} is a private-preview version`);
+          const isPrerelease = Boolean(match && match[4]);
+          if (match && isPrerelease !== markedPrerelease) {
+            errors.push(markedPrerelease
+              ? `Release is marked pre-release but ${version} is a final version`
+              : `${version} is a pre-release; mark the GitHub release as pre-release`);
+          }
+          for (const error of errors) console.log(`::error::${error}`);
+          if (errors.length) process.exit(1);
+          const distTag = isPrerelease ? 'next' : 'latest';
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `dist-tag=${distTag}\n`);
+          console.log(`Publishing ${version} with dist-tag ${distTag}`);
+          JS
+      - name: Check that installs resolve only from the public npm registry
+        run: node .github/scripts/check-npm-registry.mjs
+      - name: Check SPDX headers and internal references
+        run: node .github/scripts/check-oss-hygiene.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check:package
+      - name: Pack the package
+        run: |
+          mkdir dist-pack
+          npm pack --ignore-scripts --pack-destination dist-pack
+          tar -tzf dist-pack/*.tgz
+      - name: Scan the packed package
+        run: |
+          mkdir unpacked
+          tar -xzf dist-pack/*.tgz -C unpacked
+          node .github/scripts/scan-artifact.mjs unpacked/package
+      - name: Record what is being released
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          {
+            echo "### ${TAG}"
+            echo
+            echo "- Commit: \`$(git rev-parse HEAD)\`"
+            echo "- Source revision: \`$(git log -1 --format='%(trailers:key=Source-Revision,valueonly)' HEAD | tr -d '\n')\`"
+            echo "- sha512: \`$(sha512sum dist-pack/*.tgz | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: dist-pack/
+          if-no-files-found: error
+
+  # A second, independent build of the same commit. The publish job runs only if both builds are identical.
+  rebuild:
+    name: Rebuild from a clean checkout
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Pack the package
+        run: |
+          mkdir dist-pack
+          npm pack --ignore-scripts --pack-destination dist-pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rebuild
+          path: dist-pack/
+          if-no-files-found: error
+
+  verify:
+    name: Compare the two builds
+    needs: [build, rebuild]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: published/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rebuild
+          path: rebuilt/
+      - name: Fail on any difference
+        run: node .github/scripts/compare-packages.mjs published/*.tgz rebuilt/*.tgz
+
+  # Only downloads and publishes, so nothing else runs with the id-token permission or the npm credential.
+  publish:
+    name: Publish to npm
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://www.npmjs.com/package/@aws/buyer-approval-sdk-agentcore-payments
+    permissions:
+      id-token: write # npm provenance, and the OIDC token for npm Trusted Publishing
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check the npm version
+        # npm Trusted Publishing needs npm 11.5.1 or later.
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" \
+            || { echo "::error::npm $(npm --version) is older than 11.5.1"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: dist-pack/
+      - name: Publish to npm
+        env:
+          DIST_TAG: ${{ needs.build.outputs.dist-tag }}
+          # Set only for the first version (see the top of this file); empty once Trusted Publishing is on.
+          FIRST_PUBLISH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # --provenance fails on a private repository, so the attestation can never be silently skipped.
+        # The path must start with "./": npm reads "dist-pack/<file>.tgz" as a GitHub "<owner>/<repo>".
+        run: |
+          shopt -s nullglob
+          tarballs=(./dist-pack/*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "::error::Expected one package tarball in dist-pack/, found ${#tarballs[@]}"
+            exit 1
+          fi
+          if [ -n "$FIRST_PUBLISH_TOKEN" ]; then export NODE_AUTH_TOKEN="$FIRST_PUBLISH_TOKEN"; fi
+          npm publish "${tarballs[0]}" --access public --provenance --tag "$DIST_TAG" --ignore-scripts

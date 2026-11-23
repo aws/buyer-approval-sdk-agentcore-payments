@@ -1,0 +1,72 @@
+{
+  "name": "@aws/buyer-approval-sdk-agentcore-payments",
+  "version": "0.3.0",
+  "description": "Mount the Amazon Bedrock AgentCore Payments buyer approval experience in a browser page and receive its approval result.",
+  "license": "Apache-2.0",
+  "author": "Amazon Web Services",
+  "keywords": [
+    "aws",
+    "bedrock",
+    "agentcore",
+    "payments",
+    "buyer-approval"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aws/buyer-approval-sdk-agentcore-payments.git"
+  },
+  "homepage": "https://github.com/aws/buyer-approval-sdk-agentcore-payments#readme",
+  "bugs": {
+    "url": "https://github.com/aws/buyer-approval-sdk-agentcore-payments/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist/",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --coverage",
+    "check:package": "npm run build && publint && attw --pack .",
+    "lint:package": "publint && attw --pack .",
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.2",
+    "@tsconfig/node24": "^24.0.4",
+    "@types/node": "^20.19.0",
+    "@vitest/coverage-v8": "^4.1.2",
+    "jsdom": "^25.0.1",
+    "publint": "^0.3.25",
+    "tsup": "^8.5.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.2"
+  }
+}

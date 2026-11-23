@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Called by release.yml on the release tag.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Prefixed because, when called from release.yml, github.workflow is the caller's name.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["20", "22", "24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      # Every install must come from public npm, with an integrity hash, and no committed .npmrc.
+      - name: Check that installs resolve only from the public npm registry
+        run: node .github/scripts/check-npm-registry.mjs
+      # Fails on a source file without the SPDX header, or an internal name in any tracked file.
+      - name: Check SPDX headers and internal references
+        run: node .github/scripts/check-oss-hygiene.mjs
+      - name: Test the check scripts
+        run: node --test .github/scripts/tests/
+      # No dependency lifecycle script runs in CI.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
+  package:
+    name: Build and scan the package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Check that installs resolve only from the public npm registry
+        run: node .github/scripts/check-npm-registry.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # Builds once, then runs publint and attw on that build.
+      - run: npm run check:package
+      - name: Pack and scan the package
+        run: |
+          mkdir dist-pack unpacked
+          npm pack --ignore-scripts --pack-destination dist-pack
+          tar -xzf dist-pack/*.tgz -C unpacked
+          node .github/scripts/scan-artifact.mjs unpacked/package
