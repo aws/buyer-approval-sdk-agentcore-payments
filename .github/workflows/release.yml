@@ -99,11 +99,19 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
+          # Every sync from the reviewed source carries a Source-Revision trailer. Squash-merged pull requests that
+          # don't touch the source (Dependabot updates, the changelog date) carry none, so take the newest commit that
+          # has one, and stop the release if none does.
+          source_revision="$(git log --format='%(trailers:key=Source-Revision,valueonly)' HEAD | grep -m1 -E '^[0-9a-f]{40}$' || true)"
+          if [ -z "$source_revision" ]; then
+            echo "::error::No commit in this release's history has a Source-Revision trailer"
+            exit 1
+          fi
           {
             echo "### ${TAG}"
             echo
             echo "- Commit: \`$(git rev-parse HEAD)\`"
-            echo "- Source revision: \`$(git log -1 --format='%(trailers:key=Source-Revision,valueonly)' HEAD | tr -d '\n')\`"
+            echo "- Source revision: \`${source_revision}\`"
             echo "- sha512: \`$(sha512sum dist-pack/*.tgz | cut -d' ' -f1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
