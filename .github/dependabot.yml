@@ -17,6 +17,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # Major versions change the toolchain (for example TypeScript 7 breaks the tsup declaration build, and Vitest 5
+    # needs Node 22 while CI still tests Node 20), so they are upgraded deliberately in their own pull request.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: "development"
