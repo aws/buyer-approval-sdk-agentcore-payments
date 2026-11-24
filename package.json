@@ -1,6 +1,6 @@
 {
   "name": "@aws/buyer-approval-sdk-agentcore-payments",
-  "version": "0.3.0",
+  "version": "0.3.0-rc.1",
   "description": "Mount the Amazon Bedrock AgentCore Payments buyer approval experience in a browser page and receive its approval result.",
   "license": "Apache-2.0",
   "author": "Amazon Web Services",
