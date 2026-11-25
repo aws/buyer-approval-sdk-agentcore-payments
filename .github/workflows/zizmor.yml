@@ -1,0 +1,27 @@
+name: Workflow security scan
+
+# zizmor audits these GitHub Actions workflows for dangerous patterns (template injection, excessive permissions,
+# credential persistence, unpinned actions). AWS AppSec's open-source runbook recommends running it in CI.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Findings fail the job and show as annotations on the pull request.
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          advanced-security: "false"
+          annotations: "true"
