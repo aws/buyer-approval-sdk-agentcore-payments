@@ -28,12 +28,30 @@ export function generateInstanceId(): string {
 }
 
 /**
- * Create the approval iframe without a `src`. Sets an accessible title and a
- * no-referrer policy. The caller installs listeners, then appends the iframe
- * and assigns the opaque URL to `src` last.
+ * The approval iframe's `sandbox` tokens: exactly what the AWS-hosted widget needs.
+ *
+ * - `allow-scripts`: the widget is a script application (it also runs the AWS WAF challenge).
+ * - `allow-same-origin`: the widget keeps its own origin, so its same-origin API calls work and the SDK can
+ *   authenticate its messages by `event.origin`. Safe together with `allow-scripts` here because the SDK
+ *   only frames `https://bedrock-agentcore.<region>.amazonaws.com`, which is never the merchant page's
+ *   origin, so the framed document cannot reach the parent to lift its own sandbox.
+ * - `allow-popups`, `allow-popups-to-escape-sandbox`: the service terms link opens in a new tab
+ *   (`rel="noopener noreferrer"`); without escaping, that AWS page would inherit this sandbox.
+ *
+ * Not granted: top-level navigation (the frame cannot replace the merchant's page), forms, modals,
+ * downloads, pointer lock, presentation, orientation lock, and storage access.
+ */
+export const APPROVAL_IFRAME_SANDBOX = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+
+/**
+ * Create the approval iframe without a `src`. Sets an accessible title, a
+ * no-referrer policy and the sandbox. The caller installs listeners, assigns
+ * the opaque URL to `src`, and appends the iframe last, so the sandbox is in
+ * place before the first navigation.
  */
 export function createApprovalIframe(doc: Document): HTMLIFrameElement {
   const iframe = doc.createElement("iframe");
+  iframe.setAttribute("sandbox", APPROVAL_IFRAME_SANDBOX);
   iframe.title = "Payment approval";
   iframe.referrerPolicy = "no-referrer";
   iframe.style.border = "0";

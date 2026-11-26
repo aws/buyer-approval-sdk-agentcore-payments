@@ -109,6 +109,52 @@ not part of the public error. A static scan in the test suite asserts the
 runtime source contains no sample approval URLs, session ids, browser bindings,
 mandates, private operation clients, or Buyer Authorization aliases.
 
+## Sandboxed approval iframe
+
+The SDK creates the approval iframe with exactly
+`sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"`,
+set before the iframe's first navigation and asserted by unit tests. Each token
+is required by the AWS-hosted widget:
+
+- `allow-scripts`: the widget is a script application, and it runs the AWS WAF
+  challenge that protects Start and Accept.
+- `allow-same-origin`: the widget keeps its own origin. Its API calls are
+  same-origin requests to its own host, and the SDK authenticates every widget
+  message by `event.origin`; an opaque origin would break both.
+- `allow-popups` and `allow-popups-to-escape-sandbox`: the service terms link
+  opens in a new tab with `rel="noopener noreferrer"`. Without escaping, that AWS
+  page would inherit this sandbox.
+
+Granting `allow-scripts` together with `allow-same-origin` is unsafe only when
+the framed document is same-origin with the embedder, because it could then
+reach the parent and remove its own sandbox. That cannot happen here: the SDK
+frames only `https://bedrock-agentcore.<region>.amazonaws.com` (see Origin and
+path admission), which is never the merchant page's origin.
+
+Not granted, so the widget frame cannot do these to the merchant page:
+top-level navigation (with or without user activation, including custom
+protocols), form submission, `alert`/`confirm`/`prompt` dialogs, downloads,
+pointer lock, presentation, orientation lock, and storage access. Powerful
+features that default to `'self'` in Permissions Policy (camera, microphone,
+geolocation, payment, clipboard, display capture) stay denied because the SDK
+delegates none with an `allow` attribute. The attribute belongs to the SDK;
+merchants don't configure it.
+
+## An abort is not a decision
+
+The SDK resolves only for an authenticated `TERMINAL` from the widget, so no
+abort, timeout, error or container removal can ever appear as a buyer decision.
+The reverse does not hold: AgentCore records the buyer's decision before the
+widget posts `TERMINAL`, so a teardown that aborts the capture in that window
+discards the message, and the capture rejects with `AbortError`. Treat
+`AbortError` as "no decision obtained", never as "no decision made": don't
+fulfil the order and don't show the buyer a new approval until your backend has
+read the PaymentIntent's authoritative `buyerApprovalStatus` with
+`GetPaymentIntent`. Only `BUYER_APPROVAL_CONFIRMED`, read by your backend for the
+intent version you are about to use, lets the order proceed; never trust the
+browser's result alone. The README's samples start one capture per approval URL
+and never restart a live one.
+
 ## Iframe headers expected from the service
 
 The hosted widget is responsible for serving the approval document with
