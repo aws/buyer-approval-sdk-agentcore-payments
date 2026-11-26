@@ -28,6 +28,8 @@ First public release on npm.
 
 ### Security
 
+- The approval URL's whitespace pre-processing trims leading and trailing C0 controls and spaces in linear
+  time (CodeQL `js/polynomial-redos`). The result is unchanged.
 - The approval iframe is sandboxed with exactly
   `allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`: the approval cannot
   navigate your page, submit forms, open dialogs or start downloads. SECURITY.md explains each token.
