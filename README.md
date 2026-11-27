@@ -74,6 +74,11 @@ class BuyerApprovalError extends Error {
 - **Rejects with a platform-standard `AbortError`** (`error.name === "AbortError"`)
   when the caller aborts via `signal` or removes the container from the
   document. An abort is never reported as a `REJECTED` buyer outcome.
+  **An `AbortError` means the SDK obtained no decision. It does not mean the
+  buyer made none:** a decision AgentCore recorded an instant before your
+  teardown is not delivered. Treat the approval as not granted (don't fulfil,
+  and don't show the approval again) until your backend has read the
+  PaymentIntent's authoritative `buyerApprovalStatus` with `GetPaymentIntent`.
 - **Never settles in a browser controlled by automation software**
   (`navigator.webdriver`, as set by WebDriver, Playwright or Puppeteer). The widget
   refuses to start the approval there and tells the buyer to use their own
@@ -99,9 +104,9 @@ class BuyerApprovalError extends Error {
 1. The SDK validates all inputs, then claims the container.
 2. It generates a private 128-bit per-mount `instanceId` (never in the URL or
    the public API).
-3. It creates an iframe (no `src`), sets `title="Payment approval"` and
-   `referrerPolicy="no-referrer"`, installs all listeners, starts a **30-second
-   readiness timer**, assigns the URL to `src` while the iframe is still
+3. It creates an iframe (no `src`), sets `title="Payment approval"`,
+   `referrerPolicy="no-referrer"` and a `sandbox` (see below), installs all
+   listeners, starts a **30-second readiness timer**, assigns the URL to `src` while the iframe is still
    detached, then appends it. The session-token fragment is removed from the
    `src`, so the token never appears in the page's DOM. The `src` is the URL up
    to the `#` after the browser URL parser's whitespace pre-processing (leading
@@ -119,6 +124,12 @@ class BuyerApprovalError extends Error {
    resolves; `ERROR` rejects with `WIDGET_ERROR`.
 6. On the first settlement the SDK removes every listener, timer, observer, the
    iframe, and the container claim. The container can be reused immediately.
+
+The iframe is sandboxed with exactly
+`sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"`:
+the approval cannot navigate or replace your page, submit forms, open dialogs, or
+start downloads. The attribute is owned by the SDK; don't change it. See
+[SECURITY.md](./SECURITY.md#sandboxed-approval-iframe) for why each token is needed.
 
 The SDK trusts only the public AgentCore endpoint,
 `https://bedrock-agentcore.<region>.amazonaws.com` (an AWS-region-shaped
@@ -174,6 +185,15 @@ Approve.
 Create exactly one capture per user action and abort it during teardown. The
 examples never print a real approval URL — obtain it from your backend.
 
+Two rules every integration follows:
+
+- **Don't restart a live capture.** Start it once per approval URL, and don't let
+  a re-render, a new callback, or a changed prop abort it and start another.
+- **An abort is "no decision yet", not "no approval".** When a capture rejects
+  with `AbortError`, ask your backend for the PaymentIntent's `buyerApprovalStatus`
+  (`GetPaymentIntent`) before you show the buyer a result or a new approval. Only
+  `BUYER_APPROVAL_CONFIRMED` from your backend lets the order proceed.
+
 ### Plain JavaScript
 
 ```js
@@ -186,10 +206,12 @@ try {
     buyerApprovalUrl,
     signal: controller.signal,
   });
-  // result.status is CONFIRMED | REJECTED | EXPIRED
+  // result.status is CONFIRMED | REJECTED | EXPIRED (your backend still checks the intent)
 } catch (err) {
   if (err?.name === "AbortError") {
-    // caller aborted or the container was removed
+    // No decision was delivered, but AgentCore may already hold one. Don't
+    // fulfil or re-prompt: ask your backend for the PaymentIntent's
+    // buyerApprovalStatus first.
   } else {
     // err instanceof BuyerApprovalError; inspect err.code
   }
@@ -205,15 +227,29 @@ import { captureBuyerApproval } from "@aws/buyer-approval-sdk-agentcore-payments
 
 function Approval({ buyerApprovalUrl, onResult }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Keep the latest callback without restarting the capture: a parent that
+  // passes an inline onResult gives it a new identity on every render.
+  const onResultRef = useRef(onResult);
+  useEffect(() => {
+    onResultRef.current = onResult;
+  }, [onResult]);
+
   useEffect(() => {
     const controller = new AbortController();
     captureBuyerApproval({ container: ref.current!, buyerApprovalUrl, signal: controller.signal })
-      .then(onResult)
+      .then((result) => onResultRef.current(result))
       .catch((err) => {
-        if (err?.name !== "AbortError") onResult({ error: err });
+        if (err?.name === "AbortError") {
+          // No decision was delivered; AgentCore may already hold one. Read the
+          // PaymentIntent's buyerApprovalStatus from your backend before showing
+          // the buyer a result or a new approval.
+          onResultRef.current({ indeterminate: true });
+          return;
+        }
+        onResultRef.current({ error: err });
       });
     return () => controller.abort();
-  }, [buyerApprovalUrl, onResult]);
+  }, [buyerApprovalUrl]); // only a new approval URL starts a new capture
   return <div ref={ref} />;
 }
 ```
@@ -227,40 +263,59 @@ import { captureBuyerApproval } from "@aws/buyer-approval-sdk-agentcore-payments
 
 const props = defineProps<{ buyerApprovalUrl: string }>();
 const el = ref<HTMLElement | null>(null);
-const controller = new AbortController();
+let controller: AbortController | undefined;
 
 onMounted(() => {
+  controller = new AbortController();
   captureBuyerApproval({ container: el.value!, buyerApprovalUrl: props.buyerApprovalUrl, signal: controller.signal })
     .then((result) => { /* handle result */ })
-    .catch((err) => { if (err?.name !== "AbortError") { /* handle error */ } });
+    .catch((err) => {
+      if (err?.name === "AbortError") {
+        /* no decision delivered: ask your backend for buyerApprovalStatus before re-prompting */
+      } else {
+        /* handle BuyerApprovalError */
+      }
+    });
 });
-onBeforeUnmount(() => controller.abort());
+onBeforeUnmount(() => controller?.abort());
 </script>
 
 <template><div ref="el" /></template>
 ```
 
+The capture runs once per mount; to start a new approval, give the component a
+new approval URL and a new mount (for example `:key="buyerApprovalUrl"`). Inside
+`<KeepAlive>`, deactivation detaches the container, which aborts the capture:
+check `buyerApprovalStatus` on your backend in `onActivated` before starting a
+new capture.
+
 ### Angular
 
 ```ts
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild } from "@angular/core";
+import { AfterViewInit, Component, ElementRef, Input, OnDestroy, ViewChild } from "@angular/core";
 import { captureBuyerApproval } from "@aws/buyer-approval-sdk-agentcore-payments";
 
 @Component({ selector: "app-approval", template: `<div #host></div>` })
 export class ApprovalComponent implements AfterViewInit, OnDestroy {
   @ViewChild("host", { static: true }) host!: ElementRef<HTMLElement>;
+  /** The approval URL your backend returned from CreateBuyerApprovalUrl. */
+  @Input({ required: true }) buyerApprovalUrl!: string;
   private readonly controller = new AbortController();
 
   async ngAfterViewInit(): Promise<void> {
     try {
       const result = await captureBuyerApproval({
         container: this.host.nativeElement,
-        buyerApprovalUrl: /* from your backend */ "",
+        buyerApprovalUrl: this.buyerApprovalUrl,
         signal: this.controller.signal,
       });
       // handle result
     } catch (err: any) {
-      if (err?.name !== "AbortError") { /* handle BuyerApprovalError */ }
+      if (err?.name === "AbortError") {
+        // no decision delivered: ask your backend for buyerApprovalStatus before re-prompting
+      } else {
+        // handle BuyerApprovalError
+      }
     }
   }
 

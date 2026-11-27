@@ -198,6 +198,23 @@ describe("separateSessionToken", () => {
     expect(separateSessionToken(raw)).toEqual({ frameUrl: BASE, token: TOKEN });
   });
 
+  test("trims every C0 control and space at both ends, as the URL parser does", () => {
+    for (let code = 0; code <= 0x20; code++) {
+      const c = String.fromCharCode(code);
+      expect(separateSessionToken(`${c}${c}${BASE}#token=${TOKEN}${c}${c}`)).toEqual({ frameUrl: BASE, token: TOKEN });
+    }
+    // U+0021 and above are not trimmed.
+    expect(separateSessionToken(`${BASE}!`).frameUrl).toBe(`${BASE}!`);
+  });
+
+  test("trims a long run of controls in linear time", () => {
+    const run = "\u0000".repeat(200_000);
+    const started = performance.now();
+    expect(separateSessionToken(`${run}x${run}`).frameUrl).toBe("x");
+    expect(separateSessionToken(`x${run}y`).frameUrl).toBe(`x${run}y`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test("accepts the modeled length bounds exactly", () => {
     expect(separateSessionToken(`${BASE}#token=${"t".repeat(32)}`).token).toBe("t".repeat(32));
     expect(separateSessionToken(`${BASE}#token=${"t".repeat(512)}`).token).toBe("t".repeat(512));

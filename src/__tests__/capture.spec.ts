@@ -195,6 +195,16 @@ describe("mount ordering and INIT", () => {
     expect(Object.keys(init.payload)).toEqual(["token"]);
   });
 
+  test("mounts the iframe sandboxed (no top navigation) with no referrer", () => {
+    const h = start(newContainer());
+    expect(h.iframe.isConnected).toBe(true);
+    expect(h.iframe.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+    );
+    expect(h.iframe.getAttribute("sandbox")).not.toMatch(/allow-top-navigation/);
+    expect(h.iframe.referrerPolicy).toBe("no-referrer");
+  });
+
   test("decodes a percent-encoded token into INIT", () => {
     const encoded = `${"t".repeat(36)}+/=~`;
     const h = start(newContainer(), { url: `${URL_BASE}#token=${encodeURIComponent(encoded)}` });
