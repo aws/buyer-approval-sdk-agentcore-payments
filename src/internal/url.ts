@@ -106,8 +106,17 @@ export interface SeparatedApprovalUrl {
  * it did when the browser parsed the fragment from the iframe `src`.
  */
 function preprocessUrlInput(raw: string): string {
-  // eslint-disable-next-line no-control-regex
-  return raw.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "").replace(/[\t\n\r]/g, "");
+  // Trim with index scans rather than an end-anchored regex, which backtracks quadratically on a long run
+  // of C0 controls or spaces that is not at the end of the input.
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw.charCodeAt(start) <= 0x20) {
+    start++;
+  }
+  while (end > start && raw.charCodeAt(end - 1) <= 0x20) {
+    end--;
+  }
+  return raw.slice(start, end).replace(/[\t\n\r]/g, "");
 }
 
 /**

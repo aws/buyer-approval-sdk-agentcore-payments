@@ -26,6 +26,17 @@ First public release on npm.
   and a scrolling container fits limited space.
 - ESM and CommonJS builds with TypeScript declarations, and no runtime dependencies.
 
+### Security
+
+- The approval URL's whitespace pre-processing trims leading and trailing C0 controls and spaces in linear
+  time (CodeQL `js/polynomial-redos`). The result is unchanged.
+- The approval iframe is sandboxed with exactly
+  `allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`: the approval cannot
+  navigate your page, submit forms, open dialogs or start downloads. SECURITY.md explains each token.
+- An `AbortError` means the SDK obtained no decision, not that the buyer made none: read the PaymentIntent's
+  `buyerApprovalStatus` on your backend before you fulfil the order or show a new approval. The README
+  samples follow this and start one capture per approval URL.
+
 ### Notes
 
 - Versions 0.1.0 and 0.2.0 were private previews and were never published to npm.
