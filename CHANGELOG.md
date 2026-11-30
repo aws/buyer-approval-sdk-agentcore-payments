@@ -5,7 +5,7 @@ All notable changes to this package are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, a minor version may include
 breaking changes.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-11-29
 
 First public release on npm.
 
